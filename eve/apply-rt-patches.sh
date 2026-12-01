@@ -25,6 +25,18 @@
 # The names of the patches skipped this way go to $PRESENT, and --revert
 # leaves them alone: reverting one would take the fix out of the stable tree.
 #
+# Stable can also change the context around a patch so that it no longer
+# applies, while the change it makes is still needed: on 6.18.66 a new
+# prototype next to the 8250.h hunk of Reapply-serial-8250-Switch-to-nbcon-
+# console.patch stopped every 6.18 series from applying. For such a patch,
+# a copy with the context refreshed goes in $REFRESHED under the same name
+# and is used in place of the series' copy, for --revert too. Each copy
+# records the sha256 of the patch it was refreshed from in an
+# "EVE-Refreshed-From: sha256:<hex>" line. If the series has no patch of
+# that name, or its copy has a different sum, the script stops: the RT
+# series has moved on, and the refreshed copy is to be re-checked or
+# deleted, not applied over a patch it was not made from.
+#
 # Usage: apply-rt-patches.sh <series-tarball> [--revert]
 #
 # <series-tarball> is a local file, or a URL to fetch it from.
@@ -53,6 +65,29 @@ PDIR="$WORKDIR/patches"
 # series order, comments and blank lines stripped
 SERIES=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' -e 's/[[:space:]]*$//' "$PDIR/series")
 [ -n "$SERIES" ] || { echo "ERROR: series file lists no patches" >&2; exit 1; }
+
+REFRESHED=$(dirname "$0")/rt-refreshed
+for r in "$REFRESHED"/*.patch; do
+    [ -e "$r" ] || continue
+    name=$(basename "$r")
+    if ! printf '%s\n' "$SERIES" | grep -qxF "$name"; then
+        echo "ERROR: $r has no counterpart in the series; delete it" >&2
+        exit 1
+    fi
+    want=$(sed -n 's/^EVE-Refreshed-From: sha256:\([0-9a-f]\{64\}\)$/\1/p' "$r")
+    if [ -z "$want" ]; then
+        echo "ERROR: $r has no EVE-Refreshed-From: sha256:<hex> line" >&2
+        exit 1
+    fi
+    have=$(sha256sum "$PDIR/$name" | cut -d' ' -f1)
+    if [ "$have" != "$want" ]; then
+        echo "ERROR: the series' $name is not the one $r was refreshed from" >&2
+        echo "       (sha256 $have, expected $want); re-check or delete $r" >&2
+        exit 1
+    fi
+    echo "  using refreshed copy: $name"
+    cp "$r" "$PDIR/$name"
+done
 
 # A patch is for another architecture only if no file it touches lies
 # outside $SKIP_ARCHES.

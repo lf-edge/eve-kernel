@@ -1,0 +1,2 @@
+# The top-level .gitignore ignores *.patch; the refreshed RT patches here are sources.
+!*.patch
