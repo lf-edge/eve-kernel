@@ -252,7 +252,11 @@ RUN --mount=type=cache,target=/root/.cache/ccache,id=hailo-ccache-${TARGETARCH} 
     find /tmp/kernel-modules -name 'hailo*.ko*' -exec ls -l {} \; ; \
     ccache -s | tee -a /ccache-stats.txt
 
-# NVIDIA open GPU kernel modules (compute/AI only: nvidia + nvidia-uvm).
+# NVIDIA open GPU kernel modules: nvidia, nvidia-uvm, nvidia-modeset and nvidia-drm.
+#
+# nvidia-modeset and nvidia-drm need CONFIG_DRM and CONFIG_DRM_KMS_HELPER (and
+# DRM_FBDEV_EMULATION for the fbdev client); the ai flavour gets them from
+# common.fragment and gpu.fragment.
 #
 # Built here, inside the kernel build, because CONFIG_MODULE_SIG_FORCE requires every
 # module to be signed by a key the kernel trusts, and the only such key is the one
@@ -284,8 +288,10 @@ RUN --mount=type=cache,target=/root/.cache/ccache,id=nvidia-ccache-${TARGETARCH}
       test -x "$nvsrc/pahole.sh" || { echo "$nvsrc/pahole.sh missing: BTF generation would delete the built module"; exit 1; }; \
       make -C "$nvsrc" -j$(nproc) modules \
         SYSSRC=/kernel-src SYSOUT=/kernel-out \
-        NV_EXCLUDE_KERNEL_MODULES="nvidia-modeset nvidia-drm nvidia-peermem nvidia-vgpu-vfio"; \
-      test -f "$nvsrc/nvidia.ko" && test -f "$nvsrc/nvidia-uvm.ko"; \
+        NV_EXCLUDE_KERNEL_MODULES="nvidia-peermem nvidia-vgpu-vfio"; \
+      for m in nvidia nvidia-uvm nvidia-modeset nvidia-drm; do \
+        test -f "$nvsrc/$m.ko" || { echo "$m.ko was not built"; exit 1; }; \
+      done; \
       make -C /kernel-src O=/kernel-out LOCALVERSION="-${LOCALVERSION}" M="$nvsrc" \
         PAHOLE="$nvsrc/pahole.sh" INSTALL_MOD_STRIP=1 \
         INSTALL_MOD_PATH=/tmp/kernel-modules modules_install; \
